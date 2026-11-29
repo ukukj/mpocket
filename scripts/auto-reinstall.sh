@@ -9,12 +9,14 @@ readonly DAY=86400
 readonly REFRESH_WHEN_DAYS_LEFT=4
 readonly NOTIFY_WHEN_DAYS_LEFT=2
 readonly MIN_NEW_DAYS=6
+readonly TEST_TIME_LIMIT_SECONDS=600
 
 REPO_DIR="${MPOCKET_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 readonly REPO_DIR
 readonly STATE_DIR="$HOME/Library/Application Support/$LABEL"
 readonly SRC_DIR="$STATE_DIR/src"
 readonly DERIVED_DIR="$STATE_DIR/DerivedData"
+readonly TEST_BUILD_DIR="$STATE_DIR/CoreTestBuild"
 readonly APP="$DERIVED_DIR/Build/Products/Debug-iphoneos/MPocket.app"
 readonly AGENT_SCRIPT="$STATE_DIR/auto-reinstall.sh"
 readonly LOG_FILE="$HOME/Library/Logs/$LABEL.log"
@@ -34,6 +36,14 @@ fail() {
         osascript -e "display notification \"$* (로그: $LOG_FILE)\" with title \"메포켓 자동 재설치 실패\"" || true
     fi
     exit 1
+}
+
+run_with_time_limit() {
+    /usr/bin/perl -e 'alarm shift; exec @ARGV' "$@"
+}
+
+stop_leftover_tests() {
+    pkill -f -- "$TEST_BUILD_DIR/" || true
 }
 
 profile_value() {
@@ -114,9 +124,15 @@ refresh() {
 
     git -C "$REPO_DIR" rev-parse --verify --quiet "$BRANCH^{commit}" >/dev/null || fail "$REPO_DIR 의 $BRANCH 에 커밋이 없음"
     commit="$(git -C "$REPO_DIR" rev-parse --short "$BRANCH")"
-    rm -rf "$SRC_DIR"
+    rm -rf "$SRC_DIR" "$TEST_BUILD_DIR"
     mkdir -p "$SRC_DIR"
     git -C "$REPO_DIR" archive "$BRANCH" | tar -x -C "$SRC_DIR" || fail "$BRANCH 소스를 꺼내지 못함"
+    if ! run_with_time_limit "$TEST_TIME_LIMIT_SECONDS" \
+        swift test --package-path "$SRC_DIR/MPocketCore" --scratch-path "$TEST_BUILD_DIR" \
+        >"$STATE_DIR/test.log" 2>&1; then
+        stop_leftover_tests
+        fail "MPocketCore 테스트 실패 또는 ${TEST_TIME_LIMIT_SECONDS}초 초과 ($STATE_DIR/test.log)"
+    fi
     (cd "$SRC_DIR" && xcodegen generate --quiet) || fail "xcodegen generate 실패"
     build_version="1.$now"
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_version" "$SRC_DIR/Support/Info.plist" \
@@ -196,7 +212,7 @@ EOF
 uninstall_agent() {
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     rm -f "$PLIST" "$AGENT_SCRIPT"
-    rm -rf "$SRC_DIR" "$DERIVED_DIR"
+    rm -rf "$SRC_DIR" "$DERIVED_DIR" "$TEST_BUILD_DIR"
     echo "해제 완료 (기기·설치 기록은 $STATE_DIR 에, 로그는 $LOG_FILE 에 남김)"
 }
 

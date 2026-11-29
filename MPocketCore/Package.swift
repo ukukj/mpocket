@@ -9,7 +9,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "MPocketCore"),
-        .testTarget(name: "MPocketCoreTests", dependencies: ["MPocketCore"])
+        .testTarget(name: "MPocketCoreTests", dependencies: ["MPocketCore"], resources: [.copy("Fixtures")])
     ],
     swiftLanguageModes: [.v5]
 )

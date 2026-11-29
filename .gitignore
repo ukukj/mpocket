@@ -1,0 +1,9 @@
+build/
+xcuserdata/
+*.xcodeproj/
+.DS_Store
+.build/
+.swiftpm/
+.idea/
+.omc/
+docs/
